@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beam under a point load: interactive simulation</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+:root{--bg:#eef2f5;--card:#fff;--fg:#0f2238;--mute:#5d7185;--line:#d3dce4;--blue:#1f6fd1;--red:#d6403a;--green:#1a8a4a;--acc:#1f6fd1;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1621;--card:#152231;--fg:#e4ecf4;--mute:#8fa3b8;--line:#27384b;--blue:#5aa2f5;--red:#ff7a73;--green:#4cd08a;--acc:#5aa2f5}}
+:root[data-theme="dark"]{--bg:#0e1621;--card:#152231;--fg:#e4ecf4;--mute:#8fa3b8;--line:#27384b;--blue:#5aa2f5;--red:#ff7a73;--green:#4cd08a;--acc:#5aa2f5}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:760px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:24px;font-weight:500;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 16px;max-width:62ch}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:12px}
+.ctl{display:grid;gap:14px}
+.row{display:grid;grid-template-columns:160px 1fr 80px;align-items:center;gap:12px}
+.row b{font-weight:500}
+.row output{text-align:right;font-weight:500}
+input[type=range]{width:100%;accent-color:var(--acc)}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer;justify-self:start}
+button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.stat span{display:block;color:var(--mute);font-size:12px}
+.stat strong{font-size:19px;font-weight:500}
+svg{display:block;width:100%;height:auto}
+.pt{font-size:14px;font-weight:500;fill:var(--fg)}
+.tk{font-size:11px;fill:var(--mute)}
+.rd{font-size:12px;fill:var(--mute)}
+.gl{stroke:var(--line);stroke-width:1}
+.zl{stroke:var(--mute);stroke-width:1}
+.al{stroke:var(--mute);stroke-width:1;stroke-dasharray:4 4}
+.note{color:var(--mute);font-size:12px;margin:6px 0 0}
+hr{border:0;border-top:1px solid var(--line);margin:8px 0}
+@media (max-width:560px){.row{grid-template-columns:1fr 80px}.row input{grid-column:1/-1;grid-row:2}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Beam under a point load</h1>
+<p class="sub">A 140 mm beam on two simple supports, with EI ≈ 1.28 × 10⁹ N·mm² identified from the original shear, moment and deflection diagrams. Move the load and watch every diagram respond.</p>
+<div class="panel ctl">
+<div class="row"><b>Load F</b><input id="F" type="range" min="0" max="10000" step="100" value="4900" aria-label="Load F in newtons"><output id="oF" for="F"></output></div>
+<div class="row"><b>Position a from A</b><input id="a" type="range" min="10" max="130" step="1" value="80" aria-label="Load position a in millimetres"><output id="oa" for="a"></output></div>
+<button id="reset" type="button">Reset to the exercise (4900 N at 80 mm)</button>
+</div>
+<div class="stats">
+<div class="stat"><span>Reaction at A</span><strong id="sRA"></strong></div>
+<div class="stat"><span>Reaction at C</span><strong id="sRC"></strong></div>
+<div class="stat"><span>Max bending moment</span><strong id="sM"></strong></div>
+<div class="stat"><span>Max deflection</span><strong id="sV"></strong></div>
+</div>
+<div class="panel">
+<svg id="beam" viewBox="0 0 600 210" role="img" aria-label="Deflected beam with the applied load and the two reactions"></svg>
+<p class="note">Deflection drawn ×30. Dashed vertical line: load position.</p>
+</div>
+<div class="panel">
+<svg id="pT" viewBox="0 0 600 175" role="img" aria-label="Shear force diagram"></svg>
+<hr>
+<svg id="pM" viewBox="0 0 600 175" role="img" aria-label="Bending moment diagram"></svg>
+<hr>
+<svg id="pV" viewBox="0 0 600 175" role="img" aria-label="Deflection diagram"></svg>
+<p class="note">Horizontal axes: x in mm from A. Sign convention: T_y = −dM_fz/dx, a negative v means the beam sags.</p>
+</div>
+</main>
+<script>
+const L=140,EI=1.28e9,N=281,$=id=>document.getElementById(id);
+const fmt=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false}).replace('-','−');
+function vAt(x,P,a){const b=L-a;return x<=a?-P*b*x*(L*L-b*b-x*x)/(6*EI*L):-P*a*(L-x)*(2*L*x-x*x-a*a)/(6*EI*L)}
+function plot(id,title,pts,y0,y1,ticks,color,tf,readout,a){
+const W=600,H=175,l=62,r=14,t=28,b=26,w=W-l-r,h=H-t-b;
+const sx=x=>(l+x/L*w).toFixed(1),sy=y=>(t+(y1-y)/(y1-y0)*h).toFixed(1);
+let s=`<text class="pt" x="${l}" y="17">${title}</text><text class="rd" x="${W-r}" y="17" text-anchor="end">${readout}</text>`;
+ticks.forEach(v=>{s+=`<line class="gl" x1="${l}" x2="${W-r}" y1="${sy(v)}" y2="${sy(v)}"/><text class="tk" x="${l-6}" y="${+sy(v)+4}" text-anchor="end">${tf(v)}</text>`});
+for(let x=0;x<=L;x+=20)s+=`<text class="tk" x="${sx(x)}" y="${H-8}" text-anchor="middle">${x}</text>`;
+const d=pts.map((p,i)=>(i?'L':'M')+sx(p[0])+' '+sy(p[1])).join('');
+s+=`<path d="${d}L${sx(L)} ${sy(0)}L${sx(0)} ${sy(0)}Z" style="fill:${color};fill-opacity:.16"/><line class="zl" x1="${l}" x2="${W-r}" y1="${sy(0)}" y2="${sy(0)}"/><path d="${d}" fill="none" style="stroke:${color}" stroke-width="2.2" stroke-linejoin="round"/><line class="al" x1="${sx(a)}" x2="${sx(a)}" y1="${t}" y2="${H-b}"/>`;
+$(id).innerHTML=s;
+}
+function beam(P,a,RA,RC,V){
+const X0=40,X1=560,Y=88,k=(X1-X0)/L,sc=k*30,px=x=>X0+x*k;
+const pts=V.map((v,i)=>px(i*L/(N-1)).toFixed(1)+','+(Y-v*sc).toFixed(1)).join(' ');
+const ya=Y-vAt(a,P,a)*sc,len=22+66*P/10000,tail=ya-5-len,ra=10+46*RA/10000,rc=10+46*RC/10000;
+const sup=x=>`<polygon points="${x},${Y+4} ${x-11},${Y+26} ${x+11},${Y+26}" style="fill:var(--card);stroke:var(--mute)" stroke-width="1.2"/><line x1="${x-16}" x2="${x+16}" y1="${Y+26}" y2="${Y+26}" style="stroke:var(--mute)" stroke-width="1.2"/>`;
+const up=(x,n)=>`<line x1="${x}" x2="${x}" y1="${Y+32+n}" y2="${Y+32}" stroke="#1d9e75" stroke-width="2.4" marker-end="url(#mg)"/>`;
+$('beam').innerHTML=`<defs><marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e24b4a"/></marker><marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1d9e75"/></marker></defs>`
++`<line class="al" x1="${X0}" x2="${X1}" y1="${Y}" y2="${Y}"/>`+sup(X0)+sup(X1)
++`<polyline points="${pts}" fill="none" style="stroke:var(--fg)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`
++`<line x1="${px(a)}" x2="${px(a)}" y1="${tail}" y2="${ya-5}" stroke="#e24b4a" stroke-width="2.6" marker-end="url(#mr)"/>`
++`<text class="pt" x="${px(a)}" y="${tail-8}" text-anchor="middle">F = ${fmt(P)} N</text>`
++up(X0,ra)+up(X1,rc)
++`<text class="rd" x="12" y="${Y+32+ra+16}">R_A = ${fmt(RA)} N</text><text class="rd" x="588" y="${Y+32+rc+16}" text-anchor="end">R_C = ${fmt(RC)} N</text>`;
+}
+function update(){
+const P=+$('F').value,a=+$('a').value,b=L-a,RA=P*b/L,RC=P*a/L,Mm=RA*a/1000;
+const V=[];let vm=0,xm=0;
+for(let i=0;i<N;i++){const x=i*L/(N-1),v=vAt(x,P,a);V.push(v);if(v<vm){vm=v;xm=x}}
+$('oF').textContent=fmt(P)+' N';$('oa').textContent=fmt(a)+' mm';
+$('sRA').textContent=fmt(RA)+' N';$('sRC').textContent=fmt(RC)+' N';$('sM').textContent=fmt(Mm)+' N·m';$('sV').textContent=fmt(vm,3)+' mm';
+beam(P,a,RA,RC,V);
+plot('pT','Shear force T_y (N)',[[0,-RA],[a,-RA],[a,RC],[L,RC]],-10000,10000,[-10000,-5000,0,5000,10000],'var(--blue)',v=>fmt(v),`${fmt(-RA||0)} N | +${fmt(RC)} N`,a);
+plot('pM','Bending moment M_fz (N·m)',[[0,0],[a,Mm],[L,0]],0,360,[0,100,200,300],'var(--red)',v=>fmt(v),`max ${fmt(Mm)} N·m at x = ${fmt(a)} mm`,a);
+plot('pV','Deflection v (mm)',V.map((v,i)=>[i*L/(N-1),v]),-0.5,0.05,[0,-0.25,-0.5],'var(--green)',v=>fmt(v,2),`${fmt(vm,3)} mm at x = ${fmt(xm,1)} mm`,a);
+}
+['F','a'].forEach(id=>$(id).addEventListener('input',update));
+$('reset').addEventListener('click',()=>{$('F').value=4900;$('a').value=80;update()});
+update();
+</script>
+</body>
+</html>
